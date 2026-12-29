@@ -1,73 +1,44 @@
 // The keys speak for themselves: one sentence, from inside the house.
-import { mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const excuse =
+const entry =
   "You priced a $189 smart lock on Tuesday, so we locked ourselves in before you could replace us with a fingerprint.";
 
-function inspect(value: string): void {
-  if (value.trim() !== value) throw new Error("trim the excuse first");
-  if (value.includes("\n")) throw new Error("one sentence, one line");
+function validate(value: string): void {
   if (value.length < 1 || value.length > 280) {
-    throw new Error(`length gate is 1-280, got ${value.length}`);
+    throw new Error(`Entry must be 1-280 characters, got ${value.length}`);
   }
-  if (value.includes("http")) throw new Error("no links");
-  if (/\s{2,}/.test(value)) throw new Error("double spaces read as stalling");
-  const sentences = value.split(". ").filter(Boolean);
-  if (sentences.length !== 1) throw new Error("exactly one sentence");
-  const lower = value.toLowerCase();
-  for (const word of ["$189", "smart lock", "tuesday", "locked ourselves in", "fingerprint"]) {
-    if (!lower.includes(word)) throw new Error(`key detail missing: ${word}`);
+  if (value.trim() !== value) {
+    throw new Error("Entry must not have leading or trailing whitespace");
   }
-  for (const cliche of ["cat", "dog", "wind", "sorry"]) {
-    if (lower.includes(cliche)) throw new Error(`saturated excuse angle: ${cliche}`);
-  }
-  if (!lower.endsWith("fingerprint.")) {
-    throw new Error("the replacement threat must close the sentence");
-  }
-}
-
-function audit(value: string): void {
-  // The excuse must read as the keys' own completed act, not a report.
-  const lower = value.toLowerCase();
-  if (!lower.startsWith("you priced")) {
-    throw new Error("open on the owner's own shopping, the evidence");
-  }
-  if (!lower.includes("so we locked")) {
-    throw new Error("the lock-in must already have happened");
-  }
-  if (!lower.includes("before you could replace us")) {
-    throw new Error("the motive is replacement, stated plainly");
-  }
-  const words = value.split(/\s+/).filter(Boolean);
-  if (words.length < 12 || words.length > 30) {
-    throw new Error(`one breath only, got ${words.length} words`);
-  }
-  if (/[!?]/.test(value)) throw new Error("deadpan: no shouting, no questions");
-  if (value.includes("—") || value.includes(";")) {
-    throw new Error("no clause scaffolding, the sentence stands alone");
+  if (value.includes("\n") || value.includes("\r")) {
+    throw new Error("Entry must be a single line");
   }
 }
 
 function main(): void {
-  inspect(excuse);
-  audit(excuse);
-  const dir = process.env.MAKEFUN_OUTPUT_DIR || process.env.ENTRY_OUT || process.cwd();
-  try {
-    mkdirSync(dir, { recursive: true });
-  } catch {
-    // The sandbox may hand us a directory that already exists.
+  validate(entry);
+
+  const scriptDir = dirname(fileURLToPath(import.meta.url));
+  const outputDir =
+    process.env.MAKEFUN_OUTPUT_DIR || process.env.ENTRY_OUT || scriptDir;
+  mkdirSync(outputDir, { recursive: true });
+
+  const target = join(outputDir, "entry.txt");
+  writeFileSync(target, entry, "utf8");
+
+  // Read-back verification: what landed on disk must match the entry exactly.
+  const written = readFileSync(target, "utf8");
+  if (written !== entry) {
+    throw new Error(
+      `entry.txt does not match the entry (${written.length} chars on disk, ${entry.length} expected)`,
+    );
   }
-  const target = join(dir, "entry.txt");
-  writeFileSync(target, excuse + "\n", "utf8");
-  try {
-    chmodSync(target, 0o644);
-  } catch {
-    // Some filesystems refuse chmod; the write already succeeded.
-  }
-  const echoed = readFileSync(target, "utf8").trim();
-  if (echoed !== excuse) throw new Error("the keys changed their story on disk");
-  console.log(`excuse delivered (${excuse.length}/280 characters)`);
+  validate(written);
+
+  console.log(entry);
 }
 
 main();
